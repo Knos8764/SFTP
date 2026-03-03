@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"/>
+  <meta name="mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="SFTP"/>
+  <meta name="theme-color" content="#060912"/>
+  <meta name="description" content="Live scores, odds, news, chat &amp; articles — Sports For The People"/>
+
+  <title>SFTP — Sports For The People</title>
+
+  <!-- PWA Manifest -->
+  <link rel="manifest" href="manifest.json"/>
+
+  <!-- Apple touch icons -->
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png"/>
+  <link rel="apple-touch-icon" sizes="512x512" href="icons/icon-512.png"/>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #root {
+      height: 100%;
+      width: 100%;
+      background: #060912;
+      overflow: hidden;
+    }
+    body {
+      /* Safe areas for notched Android phones */
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    ::-webkit-scrollbar { width: 0; height: 0; }
+
+    /* PWA install banner */
+    #install-banner {
+      display: none;
+      position: fixed;
+      bottom: 90px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: linear-gradient(135deg, #111B2E, #0C1322);
+      border: 1px solid #00D4FF50;
+      border-radius: 14px;
+      padding: 12px 16px;
+      width: calc(100% - 32px);
+      max-width: 400px;
+      z-index: 9999;
+      box-shadow: 0 4px 24px rgba(0,212,255,0.2);
+      align-items: center;
+      gap: 12px;
+    }
+    #install-banner.show { display: flex; }
+    #install-banner img { width: 40px; height: 40px; border-radius: 10px; flex-shrink: 0; }
+    #install-banner-text { flex: 1; }
+    #install-banner-text strong { color: #EEF4FF; font-size: 13px; font-family: 'Barlow Condensed', sans-serif; font-weight: 800; letter-spacing: 0.5px; display: block; }
+    #install-banner-text span { color: #7A90BC; font-size: 11px; font-family: 'DM Sans', sans-serif; }
+    #install-btn {
+      background: linear-gradient(135deg, #00D4FF, #00AACC);
+      border: none; border-radius: 9px; padding: 8px 14px;
+      color: #060912; font-weight: 900; font-size: 12px;
+      font-family: 'Barlow Condensed', sans-serif; letter-spacing: 0.5px;
+      cursor: pointer; white-space: nowrap; flex-shrink: 0;
+    }
+    #install-close {
+      background: none; border: none; color: #3D5080;
+      font-size: 18px; cursor: pointer; flex-shrink: 0; padding: 0 2px;
+    }
+
+    @keyframes livePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%       { opacity: 0.4; transform: scale(0.85); }
+    }
+    @keyframes ticker {
+      from { transform: translateX(0); }
+      to   { transform: translateX(-50%); }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <!-- PWA Install Banner -->
+  <div id="install-banner">
+    <img src="icons/icon-192.png" alt="SFTP"/>
+    <div id="install-banner-text">
+      <strong>ADD SFTP TO HOME SCREEN</strong>
+      <span>Get the full app experience</span>
+    </div>
+    <button id="install-btn">INSTALL</button>
+    <button id="install-close">✕</button>
+  </div>
+
+  <!-- React + Babel -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- The App -->
+  <script type="text/babel" data-presets="react">
+const { useState, useEffect, useRef } = React;
+
+const C = {
+  bg:"#060912", surface:"#0C1322", surfaceHi:"#111B2E",
+  border:"#1C2A44", borderHi:"#2A3F66",
+  cyan:"#00D4FF", cyanDim:"#00AACC", cyanGlow:"rgba(0,212,255,0.15)",
+  magenta:"#FF2D78", magentaDim:"#CC1F5E", magentaGlow:"rgba(255,45,120,0.15)",
+  live:"#00FF88", liveDim:"#00CC6A", liveGlow:"rgba(0,255,136,0.15)",
+  gold:"#FFD600", goldGlow:"rgba(255,214,0,0.15)",
+  text:"#EEF4FF", textSoft:"#7A90BC", textMuted:"#3D5080", white:"#FFFFFF",
+};
+
+const LC = {
+  NBA:C.cyan, NHL:"#4FC3F7", EPL:C.magenta, MLS:"#76FF03",
+  NCAAB:"#FFD600", MMA:"#FF6B35", Golf:"#69F0AE",
+};
+
+const SPORTS = [
+  {id:"all",label:"All",icon:"🏆"},{id:"nba",label:"NBA",icon:"🏀"},
+  {id:"nhl",label:"NHL",icon:"🏒"},{id:"soccer",label:"Soccer",icon:"⚽"},
+  {id:"ncaab",label:"NCAAB",icon:"🎓"},{id:"mma",label:"MMA",icon:"🥊"},
+  {id:"golf",label:"Golf",icon:"⛳"},
+];
+
+const TABS=["Scores","News","Odds","Chat","Articles"];
+const TAB_ICONS=["🏆","📰","💰","💬","✍️"];
+
+const TODAY=new Date("2026-03-02");
+const d=(offset)=>{const dt=new Date(TODAY);dt.setDate(dt.getDate()+offset);return dt.toISOString().slice(0,10);};
+function parseDate(str){const[y,m,day]=str.split("-").map(Number);return new Date(y,m-1,day);}
+function formatDateLabel(dateStr){
+  const dt=parseDate(dateStr);
+  const diff=Math.round((parseDate(dateStr)-parseDate(d(0)))/86400000);
+  const weekdays=["SUN","MON","TUE","WED","THU","FRI","SAT"];
+  const months=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const shortDate=`${months[dt.getMonth()]} ${dt.getDate()}`;
+  if(diff===0)return{top:"TODAY",bot:shortDate,today:true};
+  if(diff===-1)return{top:"YEST.",bot:shortDate,today:false};
+  if(diff===1)return{top:"TMRW",bot:shortDate,today:false};
+  return{top:weekdays[dt.getDay()],bot:shortDate,today:false};
+}
+
+const ALL_GAMES=[
+  {date:d(-4),sport:"nba",league:"NBA",home:"BOS",away:"BKN",hs:148,as:111,status:"Final"},
+  {date:d(-4),sport:"nba",league:"NBA",home:"MIL",away:"NYK",hs:98,as:127,status:"Final"},
+  {date:d(-4),sport:"nhl",league:"NHL",home:"NYR",away:"PIT",hs:3,as:2,status:"Final"},
+  {date:d(-4),sport:"nhl",league:"NHL",home:"PHI",away:"BOS",hs:3,as:1,status:"Final"},
+  {date:d(-4),sport:"soccer",league:"EPL",home:"WOL",away:"AVL",hs:2,as:0,status:"Final"},
+  {date:d(-4),sport:"soccer",league:"EPL",home:"BOU",away:"SUN",hs:1,as:1,status:"Final"},
+  {date:d(-4),sport:"ncaab",league:"NCAAB",home:"UAB",away:"UNT",hs:58,as:62,status:"Final"},
+  {date:d(-3),sport:"nba",league:"NBA",home:"DAL",away:"MEM",hs:105,as:124,status:"Final"},
+  {date:d(-3),sport:"nba",league:"NBA",home:"OKC",away:"DEN",hs:127,as:121,status:"Final"},
+  {date:d(-3),sport:"nhl",league:"NHL",home:"ANA",away:"WPG",hs:5,as:4,status:"Final"},
+  {date:d(-3),sport:"soccer",league:"EPL",home:"LFC",away:"WHU",hs:5,as:2,status:"Final"},
+  {date:d(-3),sport:"soccer",league:"MLS",home:"SJ",away:"ATL",hs:2,as:0,status:"Final"},
+  {date:d(-3),sport:"ncaab",league:"NCAAB",home:"OSU",away:"PUR",hs:82,as:74,status:"Final"},
+  {date:d(-3),sport:"mma",league:"MMA",home:"Moreno",away:"Kavanagh",hs:null,as:null,status:"Kavanagh W (Dec)",mmaResult:true,event:"UFC Fight Night"},
+  {date:d(-2),sport:"nba",league:"NBA",home:"CHA",away:"POR",hs:109,as:93,status:"Final"},
+  {date:d(-2),sport:"nba",league:"NBA",home:"MIA",away:"HOU",hs:115,as:105,status:"Final"},
+  {date:d(-2),sport:"nhl",league:"NHL",home:"STL",away:"NJ",hs:1,as:3,status:"Final"},
+  {date:d(-2),sport:"nhl",league:"NHL",home:"COL",away:"CHI",hs:3,as:1,status:"Final"},
+  {date:d(-2),sport:"soccer",league:"EPL",home:"ARS",away:"CFC",hs:2,as:1,status:"Final"},
+  {date:d(-2),sport:"soccer",league:"MLS",home:"SKC",away:"CLB",hs:2,as:2,status:"Final"},
+  {date:d(-2),sport:"ncaab",league:"NCAAB",home:"MARQ",away:"DEP",hs:51,as:62,status:"Final"},
+  {date:d(-1),sport:"nba",league:"NBA",home:"WAS",away:"TOR",hs:125,as:134,status:"Final"},
+  {date:d(-1),sport:"nba",league:"NBA",home:"GSW",away:"LAL",hs:101,as:129,status:"Final"},
+  {date:d(-1),sport:"nba",league:"NBA",home:"NYK",away:"SAS",hs:114,as:89,status:"Final"},
+  {date:d(-1),sport:"nba",league:"NBA",home:"CHI",away:"MIL",hs:120,as:97,status:"Final"},
+  {date:d(-1),sport:"nba",league:"NBA",home:"ATL",away:"POR",hs:135,as:101,status:"Final"},
+  {date:d(-1),sport:"nhl",league:"NHL",home:"PIT",away:"VGK",hs:5,as:0,status:"Final"},
+  {date:d(-1),sport:"nhl",league:"NHL",home:"CAR",away:"DET",hs:5,as:2,status:"Final"},
+  {date:d(-1),sport:"nhl",league:"NHL",home:"MTL",away:"WSH",hs:6,as:2,status:"Final"},
+  {date:d(-1),sport:"nhl",league:"NHL",home:"NYI",away:"FLA",hs:5,as:4,status:"Final"},
+  {date:d(-1),sport:"soccer",league:"EPL",home:"BRI",away:"NFO",hs:2,as:1,status:"Final"},
+  {date:d(-1),sport:"soccer",league:"EPL",home:"MUN",away:"CRY",hs:2,as:1,status:"Final"},
+  {date:d(-1),sport:"soccer",league:"MLS",home:"ORL",away:"MIA",hs:2,as:4,status:"Final"},
+  {date:d(-1),sport:"ncaab",league:"NCAAB",home:"ECU",away:"MEM",hs:84,as:68,status:"Final"},
+  {date:d(0),sport:"nhl",league:"NHL",home:"NSH",away:"DET",hs:2,as:2,status:"LIVE · 1st 5:02",live:true},
+  {date:d(0),sport:"nba",league:"NBA",home:"BOS",away:"PHI",hs:114,as:98,status:"Final"},
+  {date:d(0),sport:"nba",league:"NBA",home:"LAL",away:"SAC",hs:128,as:104,status:"Final"},
+  {date:d(0),sport:"nba",league:"NBA",home:"LAC",away:"NOP",hs:137,as:117,status:"Final"},
+  {date:d(0),sport:"nba",league:"NBA",home:"DAL",away:"OKC",hs:87,as:100,status:"Final"},
+  {date:d(0),sport:"nba",league:"NBA",home:"MIL",away:"BOS",hs:null,as:null,status:"7:00 PM",ph:35.3,pa:64.7},
+  {date:d(0),sport:"nba",league:"NBA",home:"GSW",away:"LAC",hs:null,as:null,status:"10:00 PM",ph:48.5,pa:51.5},
+  {date:d(0),sport:"nba",league:"NBA",home:"WAS",away:"HOU",hs:null,as:null,status:"7:00 PM",ph:11.1,pa:88.9},
+  {date:d(0),sport:"nhl",league:"NHL",home:"ANA",away:"CGY",hs:3,as:2,status:"Final"},
+  {date:d(0),sport:"nhl",league:"NHL",home:"TOR",away:"PHI",hs:null,as:null,status:"7:30 PM",ph:54.4,pa:45.6},
+  {date:d(0),sport:"ncaab",league:"NCAAB",home:"NCST",away:"DUKE",hs:null,as:null,status:"7:00 PM"},
+  {date:d(0),sport:"ncaab",league:"NCAAB",home:"SCAR",away:"TENN",hs:null,as:null,status:"6:00 PM"},
+  {date:d(0),sport:"ncaab",league:"NCAAB",home:"ARIZ",away:"ISU",hs:null,as:null,status:"9:00 PM"},
+  {date:d(1),sport:"nba",league:"NBA",home:"MIL",away:"BOS",hs:null,as:null,status:"7:00 PM",ph:35.3,pa:64.7},
+  {date:d(1),sport:"nba",league:"NBA",home:"UTA",away:"DEN",hs:null,as:null,status:"9:00 PM",ph:16.8,pa:83.2},
+  {date:d(1),sport:"nhl",league:"NHL",home:"NYR",away:"CBJ",hs:null,as:null,status:"7:00 PM",ph:47.3,pa:52.7},
+  {date:d(1),sport:"nhl",league:"NHL",home:"VAN",away:"DAL",hs:null,as:null,status:"10:00 PM",ph:36.5,pa:63.5},
+  {date:d(1),sport:"soccer",league:"EPL",home:"WOL",away:"LFC",hs:null,as:null,status:"2:15 PM",ph:14.9,pa:66.0,pd:19.1},
+  {date:d(1),sport:"soccer",league:"EPL",home:"EVE",away:"BUR",hs:null,as:null,status:"2:15 PM",ph:60.1,pa:16.3,pd:23.6},
+  {date:d(2),sport:"nba",league:"NBA",home:"TOR",away:"NYK",hs:null,as:null,status:"7:30 PM",ph:46.8,pa:53.2},
+  {date:d(2),sport:"nba",league:"NBA",home:"LAL",away:"NOP",hs:null,as:null,status:"10:30 PM"},
+  {date:d(2),sport:"nhl",league:"NHL",home:"BOS",away:"PIT",hs:null,as:null,status:"7:00 PM",ph:53.3,pa:46.7},
+  {date:d(2),sport:"nhl",league:"NHL",home:"NJ",away:"FLA",hs:null,as:null,status:"7:00 PM",ph:50.1,pa:49.9},
+  {date:d(2),sport:"soccer",league:"EPL",home:"BRI",away:"ARS",hs:null,as:null,status:"2:30 PM",ph:18.5,pa:58.0,pd:23.5},
+  {date:d(3),sport:"nba",league:"NBA",home:"NYK",away:"OKC",hs:null,as:null,status:"7:00 PM"},
+  {date:d(3),sport:"golf",league:"Golf",home:"Arnold Palmer Invitational",away:"",hs:null,as:null,status:"Round 1",isGolfEvent:true,venue:"Bay Hill, Orlando FL",purse:"$20M"},
+  {date:d(3),sport:"golf",league:"Golf",home:"Puerto Rico Open",away:"",hs:null,as:null,status:"Round 1",isGolfEvent:true,venue:"Grand Reserve CC, Puerto Rico",purse:"$4M"},
+  {date:d(5),sport:"nba",league:"NBA",home:"BOS",away:"MIL",hs:null,as:null,status:"7:30 PM"},
+  {date:d(5),sport:"soccer",league:"MLS",home:"NYC",away:"ORL",hs:null,as:null,status:"7:30 PM",ph:51.5,pa:24.2,pd:24.3},
+  {date:d(5),sport:"mma",league:"MMA",home:"Holloway",away:"Oliveira",hs:null,as:null,status:"10:00 PM",isMMAEvent:true,event:"UFC 326: Holloway vs. Oliveira 2",
+    fights:[
+      {f1:"Max Holloway",f2:"Charles Oliveira",wc:"Lightweight 🏆",label:"Main Event"},
+      {f1:"Caio Borralho",f2:"Reinier de Ridder",wc:"Middleweight",label:"Co-Main"},
+      {f1:"Rob Font",f2:"Raul Rosas Jr",wc:"Bantamweight",label:"Prelim"},
+    ]},
+  {date:d(5),sport:"golf",league:"Golf",home:"Arnold Palmer Invitational",away:"",hs:null,as:null,status:"Final Round",isGolfEvent:true,venue:"Bay Hill, Orlando FL",purse:"$20M"},
+];
+
+const ALL_ODDS=[
+  {sport:"nba",league:"NBA",matchup:"MIL vs BOS",team1:"MIL",team2:"BOS",spread:"BOS -6.5",ou:"O/U 228.5",ml1:"+195",ml2:"-240",bets1:31,bets2:69,money1:24,money2:76,totalWagered:"$4.2M",valueScore:62,valuePick:"MIL",valueNote:"Sharp money on MIL despite public on BOS"},
+  {sport:"nba",league:"NBA",matchup:"GSW vs LAC",team1:"GSW",team2:"LAC",spread:"LAC -1",ou:"O/U 221",ml1:"-105",ml2:"-115",bets1:52,bets2:48,money1:55,money2:45,totalWagered:"$3.8M",valueScore:98,valuePick:"GSW",valueNote:"Near-even split — coin flip game, best value line tonight"},
+  {sport:"nba",league:"NBA",matchup:"WAS vs HOU",team1:"WAS",team2:"HOU",spread:"HOU -14.5",ou:"O/U 234",ml1:"+600",ml2:"-900",bets1:18,bets2:82,money1:8,money2:92,totalWagered:"$1.1M",valueScore:12,valuePick:"WAS",valueNote:"Heavy public lean on HOU — low value play"},
+  {sport:"nhl",league:"NHL",matchup:"TOR vs PHI",team1:"TOR",team2:"PHI",spread:"TOR -1.5",ou:"O/U 6",ml1:"-175",ml2:"+145",bets1:58,bets2:42,money1:64,money2:36,totalWagered:"$2.1M",valueScore:74,valuePick:"PHI",valueNote:"PHI getting sharp late action despite public on TOR"},
+  {sport:"nhl",league:"NHL",matchup:"VAN vs DAL",team1:"VAN",team2:"DAL",spread:"DAL -1",ou:"O/U 5.5",ml1:"+115",ml2:"-135",bets1:44,bets2:56,money1:39,money2:61,totalWagered:"$1.7M",valueScore:81,valuePick:"VAN",valueNote:"Strong underdog value — VAN +115 getting sharp attention"},
+  {sport:"soccer",league:"EPL",matchup:"WOL vs LFC",team1:"WOL",team2:"LFC",spread:"LFC -1.5",ou:"O/U 3.5",ml1:"+500",ml2:"-200",bets1:14,bets2:86,money1:6,money2:94,totalWagered:"$3.3M",valueScore:22,valuePick:"LFC",valueNote:"Massive public lean — LFC juice inflated"},
+  {sport:"soccer",league:"MLS",matchup:"DC vs MIA",team1:"DC",team2:"MIA",spread:"MIA -1",ou:"O/U 3",ml1:"+490",ml2:"-210",bets1:22,bets2:78,money1:11,money2:89,totalWagered:"$890K",valueScore:33,valuePick:"DC",valueNote:"Messi effect inflating MIA line"},
+  {sport:"ncaab",league:"NCAAB",matchup:"NCST vs DUKE",team1:"NCST",team2:"DUKE",spread:"DUKE -8.5",ou:"O/U 141",ml1:"+270",ml2:"-340",bets1:29,bets2:71,money1:17,money2:83,totalWagered:"$2.6M",valueScore:55,valuePick:"NCST",valueNote:"Rivalry game — NCST covers 58% at home vs DUKE"},
+  {sport:"mma",league:"MMA",matchup:"Holloway vs Oliveira",team1:"Holloway",team2:"Oliveira",spread:"OLI -140",ou:"Over 3.5 rds",ml1:"+115",ml2:"-140",bets1:61,bets2:39,money1:48,money2:52,totalWagered:"$5.1M",valueScore:91,valuePick:"Holloway",valueNote:"Public on Holloway but sharp money split — elite value line"},
+];
+
+const ALL_NEWS=[
+  {sport:"nba",tag:"NBA",emoji:"👑",time:"2h",headline:"Lakers Dominate Kings 128-104, LeBron Posts Triple-Double"},
+  {sport:"nba",tag:"NBA",emoji:"🍀",time:"4h",headline:"Celtics Pull Away Late in 114-98 Win Over 76ers"},
+  {sport:"nhl",tag:"NHL",emoji:"🏒",time:"1h",headline:"NSH-DET Tied 2-2 Early in 1st — Intense Battle in Nashville"},
+  {sport:"nhl",tag:"NHL",emoji:"🥅",time:"3h",headline:"Penguins BLANK Vegas 5-0 — Goalie Posts Career Night"},
+  {sport:"soccer",tag:"EPL",emoji:"🔴",time:"1h",headline:"Liverpool Thrash West Ham 5-2, Title Race Heats Up"},
+  {sport:"soccer",tag:"MLS",emoji:"⭐",time:"5h",headline:"Inter Miami Cruise Past Orlando 4-2 Behind Messi Assist"},
+  {sport:"ncaab",tag:"NCAAB",emoji:"🐂",time:"3h",headline:"Ohio State Stuns Purdue 82-74, B1G Race Wide Open"},
+  {sport:"ncaab",tag:"NCAAB",emoji:"😈",time:"1h",headline:"Duke-NC State Tonight: ACC Title Implications on the Line"},
+  {sport:"mma",tag:"MMA",emoji:"🥊",time:"30m",headline:"UPSET: Kavanagh Defeats Moreno by Decision at UFC Fight Night"},
+  {sport:"mma",tag:"MMA",emoji:"🔥",time:"2h",headline:"UFC 326 Preview: Holloway vs. Oliveira 2 — Who Takes the Belt?"},
+  {sport:"golf",tag:"Golf",emoji:"⛳",time:"45m",headline:"Arnold Palmer Invitational Field Set — Scheffler Leads the Way"},
+];
+
+const CHAT_SEED=[
+  {user:"IceHockey_Ron",msg:"NSH vs DET tied right now — this game is intense 🏒🔥",time:"1m",color:C.cyan},
+  {user:"KingJames_Fan23",msg:"Lakers looking unstoppable right now 🔥",time:"3m",color:C.gold},
+  {user:"UFCWatcher",msg:"HUGE UPSET — Kavanagh just beat Moreno by decision 😤🥊",time:"5m",color:LC.MMA},
+  {user:"CelticsPride",msg:"BOS gonna run it back tonight vs MIL, easy money",time:"6m",color:C.live},
+  {user:"PensNation",msg:"Pens shutout Vegas 5-0!! Sid is BACK 🐧",time:"8m",color:"#FCB514"},
+  {user:"FootballFreak",msg:"Arsenal keep finding ways to win — top of the table soon 🏹",time:"10m",color:C.magenta},
+  {user:"GolfGuru99",msg:"Scheffler is going to CRUISE at Arnie's this week",time:"12m",color:LC.Golf},
+  {user:"BettingSharp99",msg:"LAC -1 vs GSW is the play tonight. Warriors are banged up",time:"16m",color:"#FF9800"},
+];
+
+const SEED_ARTICLES=[
+  {id:1,author:"HoopsDave",authorColor:"#00D4FF",sport:"nba",sportLabel:"NBA",title:"Why OKC Is the Real Title Favorite This Year",body:"Everyone keeps sleeping on the Thunder. Best record in the West, elite defense, and a roster with no weaknesses. They're not flashy but they grind teams down. Shai is playing MVP-level ball and their depth is insane. I've watched every game this season — this team is built different. Mark my words, they make the Finals.",date:"Mar 2, 2026",ups:47,downs:6},
+  {id:2,author:"FootballFreak",authorColor:C.magenta,sport:"soccer",sportLabel:"Soccer",title:"Liverpool's Title Run Is Unstoppable — Here's Why",body:"After yesterday's 5-2 destruction of West Ham, it's becoming hard to argue against Liverpool. The pressing is relentless, the finishing is clinical, and the squad depth is elite. Mo Salah is in the form of his life and their xG numbers this season are absurd. Barring injury, I don't see who stops them.",date:"Mar 1, 2026",ups:38,downs:12},
+  {id:3,author:"GolfGuru99",authorColor:LC.Golf,sport:"golf",sportLabel:"Golf",title:"Scheffler at Arnold Palmer: A Lock or Trap?",body:"Scottie Scheffler enters Bay Hill as the clear favorite but I'm not so sure. Yes he's the world #1, but Bay Hill suits bombers and Scheffler's driving accuracy over distance historically hasn't been his edge. Look for Rory McIlroy — he loves this course and is overdue for a big W. Fading Scheffler at -150 seems like the right move.",date:"Mar 2, 2026",ups:29,downs:9},
+  {id:4,author:"IceHockey_Ron",authorColor:LC.NHL,sport:"nhl",sportLabel:"NHL",title:"The Penguins Are Quietly Surging at the Right Time",body:"Nobody is talking about Pittsburgh right now, and that's exactly how they like it. After last night's 5-0 shutout of Vegas, the Pens have won 7 of their last 9. Sid looks rejuvenated, their penalty kill is elite, and Tristan Jarry is finally healthy. Don't sleep on this team come playoff time.",date:"Mar 1, 2026",ups:22,downs:4},
+  {id:5,author:"CollegeBaller",authorColor:LC.NCAAB,sport:"ncaab",sportLabel:"NCAAB",title:"Duke-NC State Tonight Is a Trap Game for the Blue Devils",body:"Duke is a 8.5-point favorite at NC State tonight but this screams UPSET. The Wolfpack are 11-2 at home this season and they absolutely thrive in hostile environments. Duke has been inconsistent away from Cameron and NC State's crowd is going to be electric. I'm taking the points and leaning toward an outright upset.",date:"Mar 2, 2026",ups:31,downs:14},
+  {id:6,author:"UFCWatcher",authorColor:LC.MMA,sport:"mma",sportLabel:"MMA",title:"Kavanagh Beating Moreno Was No Fluke — He's For Real",body:"Some people are calling it an upset but if you watched that fight closely, Kavanagh was the better fighter all night. He controlled distance, shut down Moreno's takedowns, and landed the cleaner shots in every round. Brandon Moreno has had a legendary career but the torch may have been passed last Saturday. Kavanagh deserves a ranked opponent now.",date:"Feb 28, 2026",ups:19,downs:7},
+];
+
+// ── SHARED COMPONENTS ──────────────────────────────────────────────
+function Badge({label,color}){return(<span style={{background:color+"20",color,border:`1px solid ${color}50`,borderRadius:4,padding:"1px 7px",fontSize:9,fontWeight:800,letterSpacing:0.5}}>{label}</span>);}
+
+function SectionLabel({text,color}){
+  const col=color||C.textMuted;
+  return(<div style={{display:"flex",alignItems:"center",gap:8,margin:"16px 0 10px"}}>
+    <div style={{height:1,flex:1,background:`linear-gradient(90deg, ${col}50, transparent)`}}/>
+    <span style={{color:col,fontSize:9,fontWeight:800,letterSpacing:2}}>{text}</span>
+    <div style={{height:1,flex:1,background:`linear-gradient(270deg, ${col}50, transparent)`}}/>
+  </div>);
+}
+
+function SportFilter({selected,onChange}){
+  return(<div style={{display:"flex",gap:6,overflowX:"auto",scrollbarWidth:"none"}}>
+    {SPORTS.map(s=>{
+      const active=selected===s.id;
+      return(<button key={s.id} onClick={()=>onChange(s.id)} style={{display:"flex",alignItems:"center",gap:4,background:active?C.cyan:C.surfaceHi,border:`1px solid ${active?C.cyan:C.border}`,borderRadius:20,padding:"5px 12px",cursor:"pointer",color:active?C.bg:C.textSoft,fontFamily:"'Barlow Condensed',sans-serif",fontWeight:800,fontSize:12,letterSpacing:0.5,whiteSpace:"nowrap",flexShrink:0,transition:"all 0.18s",boxShadow:active?`0 0 12px ${C.cyanGlow}`:"none"}}>
+        <span style={{fontSize:13}}>{s.icon}</span>{s.label}
+      </button>);
+    })}
+  </div>);
+}
+
+// ── DATE NAV ──────────────────────────────────────────────────────
+function DateNav({selectedDate,onDateChange,availableDates}){
+  const scrollRef=useRef(null);
+  const dates=[-4,-3,-2,-1,0,1,2,3,4,5].map(d);
+  useEffect(()=>{const el=scrollRef.current?.querySelector("[data-selected='true']");el?.scrollIntoView({block:"nearest",inline:"center",behavior:"smooth"});},[selectedDate]);
+  return(<div style={{display:"flex",alignItems:"center",gap:5,marginBottom:4}}>
+    <button onClick={()=>{const i=dates.indexOf(selectedDate);if(i>0)onDateChange(dates[i-1]);}} style={{background:C.surfaceHi,border:`1px solid ${C.border}`,borderRadius:8,padding:"7px 11px",color:C.cyan,cursor:"pointer",fontSize:14,flexShrink:0,fontWeight:700}}>‹</button>
+    <div ref={scrollRef} style={{display:"flex",gap:5,overflowX:"auto",scrollbarWidth:"none",flex:1}}>
+      {dates.map(date=>{
+        const lbl=formatDateLabel(date);const isSel=date===selectedDate;const hasGames=availableDates.has(date);
+        return(<button key={date} data-selected={isSel} onClick={()=>onDateChange(date)} style={{display:"flex",flexDirection:"column",alignItems:"center",background:isSel?`linear-gradient(145deg, ${C.cyan}, ${C.cyanDim})`:C.surfaceHi,border:`1px solid ${isSel?C.cyan:lbl.today?C.gold+"70":C.border}`,borderRadius:10,padding:"6px 10px",cursor:"pointer",flexShrink:0,minWidth:50,transition:"all 0.18s",opacity:hasGames?1:0.4,boxShadow:isSel?`0 0 14px ${C.cyanGlow}`:"none"}}>
+          <span style={{fontSize:8,fontWeight:800,letterSpacing:1,color:isSel?C.bg:lbl.today?C.gold:C.textSoft,fontFamily:"'Barlow Condensed',sans-serif"}}>{lbl.top}</span>
+          <span style={{fontSize:13,fontWeight:800,color:isSel?C.bg:C.text,marginTop:1}}>{lbl.bot.split(" ")[1]}</span>
+          <span style={{fontSize:8,color:isSel?C.bg+"99":C.textMuted}}>{lbl.bot.split(" ")[0]}</span>
+          {hasGames&&!isSel&&<div style={{width:4,height:4,borderRadius:"50%",background:lbl.today?C.gold:C.cyan+"80",marginTop:3}}/>}
+        </button>);
+      })}
+    </div>
+    <button onClick={()=>{const i=dates.indexOf(selectedDate);if(i<dates.length-1)onDateChange(dates[i+1]);}} style={{background:C.surfaceHi,border:`1px solid ${C.border}`,borderRadius:8,padding:"7px 11px",color:C.cyan,cursor:"pointer",fontSize:14,flexShrink:0,fontWeight:700}}>›</button>
+  </div>);
+}
+
+// ── SCORE CARD ────────────────────────────────────────────────────
+function ScoreCard({g}){
+  const upcoming=g.hs===null&&!g.live;
+  const wh=!upcoming&&!g.live&&g.hs>g.as;
+  const wa=!upcoming&&!g.live&&g.as>g.hs;
+  const lc=LC[g.league]||C.cyan;
+  if(g.mmaResult)return(<div style={{background:C.surface,border:`1px solid ${LC.MMA}40`,borderRadius:12,padding:"11px 14px",marginBottom:8,borderLeft:`3px solid ${LC.MMA}`}}><div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}><Badge label="MMA" color={LC.MMA}/><span style={{fontSize:10,color:C.textSoft}}>{g.event}</span></div><div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><span style={{color:C.textSoft,fontSize:15,fontFamily:"'Barlow Condensed',sans-serif",fontWeight:700}}>{g.home}</span><span style={{color:C.gold,fontSize:12,fontWeight:700}}>🏆 {g.status}</span><span style={{color:C.text,fontSize:15,fontFamily:"'Barlow Condensed',sans-serif",fontWeight:700}}>{g.away}</span></div></div>);
+  if(g.isGolfEvent)return(<div style={{background:C.surface,border:`1px solid ${LC.Golf}40`,borderRadius:12,padding:"11px 14px",marginBottom:8,borderLeft:`3px solid ${LC.Golf}`}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}><div><div style={{color:C.text,fontWeight:700,fontSize:14,marginBottom:4}}>{g.home}</div><div style={{color:C.textMuted,fontSize:11}}>📍 {g.venue}</div></div><div style={{textAlign:"right"}}><div style={{color:g.status==="Final Round"?C.magenta:C.live,fontWeight:800,fontSize:11,marginBottom:4}}>{g.status}</div><div style={{background:LC.Golf+"20",border:`1px solid ${LC.Golf}40`,borderRadius:5,padding:"2px 7px",color:LC.Golf,fontWeight:700,fontSize:11}}>{g.purse}</div></div></div></div>);
+  if(g.isMMAEvent)return(<div style={{background:C.surface,border:`1px solid ${LC.MMA}40`,borderRadius:12,padding:"12px 14px",marginBottom:8,borderLeft:`3px solid ${LC.MMA}`}}><div style={{display:"flex",justifyContent:"space-between",marginBottom:10}}><Badge label="UFC" color={LC.MMA}/><span style={{color:C.gold,fontSize:10,fontWeight:700}}>{g.status}</span></div><div style={{color:C.text,fontWeight:800,fontSize:14,marginBottom:8}}>{g.event}</div>{g.fights.map((f,i)=>(<div key={i} style={{background:C.surfaceHi,borderRadius:8,padding:"8px 10px",marginBottom:5,border:`1px solid ${i===0?LC.MMA+"50":C.border}`,display:"flex",justifyContent:"space-between",alignItems:"center"}}><span style={{color:C.text,fontSize:13,fontFamily:"'Barlow Condensed',sans-serif",fontWeight:700}}>{f.f1}</span><div style={{textAlign:"center"}}><div style={{color:LC.MMA,fontSize:9,fontWeight:700}}>{f.wc}</div><div style={{color:C.textMuted,fontSize:9}}>{f.label}</div></div><span style={{color:C.text,fontSize:13,fontFamily:"'Barlow Condensed',sans-serif",fontWeight:700}}>{f.f2}</span></div>))}</div>);
+  return(<div style={{background:g.live?`linear-gradient(135deg, ${C.surface}, #0D1A12)`:C.surface,border:`1px solid ${g.live?C.live+"60":lc+"30"}`,borderRadius:12,padding:"12px 15px",marginBottom:8,borderLeft:`3px solid ${g.live?C.live:lc}`,boxShadow:g.live?`0 0 20px ${C.liveGlow}`:"none"}}>
+    <div style={{display:"flex",justifyContent:"space-between",marginBottom:8,alignItems:"center"}}>
+      <Badge label={g.league} color={lc}/>
+      <span style={{fontSize:10,color:g.live?C.live:g.status==="Final"?C.textMuted:C.gold,fontWeight:700,display:"flex",alignItems:"center",gap:4}}>
+        {g.live&&<span style={{width:6,height:6,borderRadius:"50%",background:C.live,display:"inline-block",animation:"livePulse 1s infinite"}}/>}{g.status}
+      </span>
+    </div>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
+      <span style={{color:wa?C.text:C.textSoft,fontWeight:700,fontSize:18,fontFamily:"'Barlow Condensed',sans-serif",letterSpacing:0.5}}>{g.away}</span>
+      {!upcoming?<span style={{color:wa?C.cyan:g.live?C.text:C.textMuted,fontWeight:800,fontSize:24,fontFamily:"'Barlow Condensed',sans-serif"}}>{g.as}</span>:g.pa?<span style={{color:C.textMuted,fontSize:12}}>{g.pa?.toFixed(0)}%</span>:null}
+    </div>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+      <span style={{color:wh?C.text:C.textSoft,fontWeight:700,fontSize:18,fontFamily:"'Barlow Condensed',sans-serif",letterSpacing:0.5}}>{g.home}</span>
+      {!upcoming?<span style={{color:wh?C.cyan:g.live?C.text:C.textMuted,fontWeight:800,fontSize:24,fontFamily:"'Barlow Condensed',sans-serif"}}>{g.hs}</span>:g.ph?<span style={{color:C.textMuted,fontSize:12}}>{g.ph?.toFixed(0)}%</span>:null}
+    </div>
+    {upcoming&&g.ph&&(<div style={{marginTop:10}}><div style={{background:C.surfaceHi,borderRadius:4,height:3,overflow:"hidden"}}><div style={{background:`linear-gradient(90deg, ${C.cyan} ${g.ph}%, ${C.magenta} ${g.ph}%)`,height:"100%",borderRadius:4}}/></div><div style={{display:"flex",justifyContent:"space-between",marginTop:3}}><span style={{fontSize:9,color:C.textMuted}}>{g.home} {g.ph}%</span>{g.pd&&<span style={{fontSize:9,color:C.textMuted}}>Draw {g.pd}%</span>}<span style={{fontSize:9,color:C.textMuted}}>{g.away} {g.pa}%</span></div></div>)}
+  </div>);
+}
+
+// ── NEWS CARD ─────────────────────────────────────────────────────
+function NewsCard({item}){
+  const lc=LC[item.tag]||C.cyan;
+  return(<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"12px 14px",marginBottom:8,display:"flex",gap:12,alignItems:"flex-start"}}>
+    <div style={{width:40,height:40,borderRadius:10,flexShrink:0,background:`linear-gradient(135deg, ${lc}20, ${lc}08)`,border:`1px solid ${lc}30`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20}}>{item.emoji}</div>
+    <div style={{flex:1}}>
+      <div style={{display:"flex",gap:8,alignItems:"center",marginBottom:5}}><Badge label={item.tag} color={lc}/><span style={{color:C.textMuted,fontSize:10}}>{item.time} ago</span></div>
+      <div style={{color:C.text,fontSize:13.5,fontWeight:600,lineHeight:1.45}}>{item.headline}</div>
+    </div>
+  </div>);
+}
+
+// ── ODDS COMPONENTS ───────────────────────────────────────────────
+function SplitBar({pct1,pct2,label1,label2,color1,color2,title,subtitle,icon}){
+  return(<div style={{background:C.surfaceHi,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 12px"}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:8}}>
+      <div style={{display:"flex",alignItems:"center",gap:6}}>
+        <span style={{fontSize:13}}>{icon}</span>
+        <div><div style={{color:C.text,fontSize:11,fontWeight:800,letterSpacing:0.3}}>{title}</div><div style={{color:C.textMuted,fontSize:9,marginTop:1}}>{subtitle}</div></div>
+      </div>
+      <div style={{display:"flex",gap:10,alignItems:"center"}}>
+        <div style={{display:"flex",alignItems:"center",gap:4}}><div style={{width:8,height:8,borderRadius:2,background:color1}}/><span style={{color:C.textSoft,fontSize:9,fontWeight:700}}>{label1}</span></div>
+        <div style={{display:"flex",alignItems:"center",gap:4}}><div style={{width:8,height:8,borderRadius:2,background:color2}}/><span style={{color:C.textSoft,fontSize:9,fontWeight:700}}>{label2}</span></div>
+      </div>
+    </div>
+    <div style={{height:10,borderRadius:5,overflow:"hidden",display:"flex",marginBottom:6}}>
+      <div style={{width:`${pct1}%`,background:`linear-gradient(90deg, ${color1}BB, ${color1})`,transition:"width 0.6s ease",position:"relative"}}>
+        {pct1>=20&&<span style={{position:"absolute",right:5,top:"50%",transform:"translateY(-50%)",fontSize:8,fontWeight:900,color:"rgba(0,0,0,0.7)"}}>{pct1}%</span>}
+      </div>
+      <div style={{width:`${pct2}%`,background:`linear-gradient(90deg, ${color2}, ${color2}BB)`,transition:"width 0.6s ease",position:"relative"}}>
+        {pct2>=20&&<span style={{position:"absolute",left:5,top:"50%",transform:"translateY(-50%)",fontSize:8,fontWeight:900,color:"rgba(0,0,0,0.7)"}}>{pct2}%</span>}
+      </div>
+    </div>
+    <div style={{display:"flex",justifyContent:"space-between"}}>
+      <span style={{fontSize:11,fontWeight:800,color:color1}}>{pct1}% on {label1}</span>
+      <span style={{fontSize:11,fontWeight:800,color:color2}}>{pct2}% on {label2}</span>
+    </div>
+  </div>);
+}
+
+function ValueScoreBar({score,valuePick,valueNote}){
+  const color=score>=75?C.live:score>=50?C.gold:score>=30?"#FF9800":C.magenta;
+  const grade=score>=75?"GREAT VALUE":score>=50?"GOOD VALUE":score>=30?"FAIR VALUE":"LOW VALUE";
+  const gradeDesc=score>=75?"Sharp money spotted — strong opportunity":score>=50?"Solid line with some edge available":score>=30?"Modest edge, proceed carefully":"Heavy public lean inflating the line";
+  return(<div style={{background:C.surfaceHi,border:`1px solid ${color}40`,borderRadius:10,padding:"10px 12px"}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:8}}>
+      <div style={{display:"flex",alignItems:"center",gap:6}}>
+        <span style={{fontSize:13}}>📊</span>
+        <div><div style={{color:C.text,fontSize:11,fontWeight:800}}>VALUE SCORE</div><div style={{color:C.textMuted,fontSize:9,marginTop:1}}>How sharp the betting edge is (0 = poor · 100 = elite)</div></div>
+      </div>
+      <div style={{background:color+"22",border:`1px solid ${color}55`,borderRadius:6,padding:"3px 8px",textAlign:"center"}}>
+        <div style={{color,fontSize:9,fontWeight:800,letterSpacing:0.5}}>{grade}</div>
+        <div style={{color,fontSize:14,fontWeight:900,lineHeight:1.1}}>{score}</div>
+      </div>
+    </div>
+    <div style={{height:10,borderRadius:5,background:`${color}18`,overflow:"hidden",marginBottom:6,position:"relative"}}>
+      {[25,50,75].map(t=>(<div key={t} style={{position:"absolute",left:`${t}%`,top:0,bottom:0,width:1,background:C.border,zIndex:1}}/>))}
+      <div style={{width:`${score}%`,height:"100%",borderRadius:5,background:`linear-gradient(90deg, ${color}88, ${color})`,boxShadow:`0 0 8px ${color}60`,transition:"width 0.7s ease"}}/>
+    </div>
+    <div style={{display:"flex",justifyContent:"space-between",marginBottom:8}}>
+      <span style={{fontSize:8,color:C.textMuted}}>0 — Poor</span><span style={{fontSize:8,color:C.textMuted}}>25</span><span style={{fontSize:8,color:C.textMuted}}>50</span><span style={{fontSize:8,color:C.textMuted}}>75</span><span style={{fontSize:8,color:C.textMuted}}>100 — Elite</span>
+    </div>
+    <div style={{borderTop:`1px solid ${C.border}`,paddingTop:8}}>
+      <div style={{display:"flex",gap:6,alignItems:"flex-start"}}>
+        <span style={{color,fontSize:10,fontWeight:900,background:color+"18",border:`1px solid ${color}40`,borderRadius:5,padding:"1px 6px",flexShrink:0}}>▲ {valuePick}</span>
+        <span style={{color:C.textSoft,fontSize:10,lineHeight:1.4}}>{valueNote}</span>
+      </div>
+      <div style={{color:C.textMuted,fontSize:9,marginTop:5}}>{gradeDesc}</div>
+    </div>
+  </div>);
+}
+
+function OddsCard({item,rank}){
+  const lc=LC[item.league]||C.cyan;
+  const isTopPick=item.valueScore>=75;
+  const t1Color=C.cyan,t2Color=C.magenta;
+  const rankColors=["",`linear-gradient(135deg, ${C.gold}, #B8860B)`,`linear-gradient(135deg, #C0C0C0, #888)`,`linear-gradient(135deg, #CD7F32, #8B4513)`];
+  const rankBorderColors=["",C.gold,"#C0C0C0","#CD7F32"];
+  return(<div style={{background:isTopPick?`linear-gradient(160deg, ${C.surface}, #0C1A14)`:C.surface,border:`1px solid ${isTopPick?C.live+"55":lc+"30"}`,borderRadius:14,padding:14,marginBottom:12,borderLeft:`3px solid ${isTopPick?C.live:lc}`,boxShadow:isTopPick?`0 0 20px ${C.liveGlow}`:"none"}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+      <div style={{display:"flex",alignItems:"center",gap:8}}>
+        <div style={{width:24,height:24,borderRadius:7,background:rank<=3?rankColors[rank]:C.surfaceHi,border:`1px solid ${rank<=3?rankBorderColors[rank]:C.border}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:10,fontWeight:900,color:rank<=3?"#000":C.textMuted}}>{rank}</div>
+        <span style={{color:C.text,fontWeight:800,fontSize:16,fontFamily:"'Barlow Condensed',sans-serif",letterSpacing:0.5}}>{item.matchup}</span>
+      </div>
+      <div style={{display:"flex",gap:6,alignItems:"center"}}>
+        {isTopPick&&<span style={{background:C.live+"22",border:`1px solid ${C.live}55`,color:C.live,fontSize:8,fontWeight:800,borderRadius:5,padding:"2px 6px",letterSpacing:0.5}}>🔥 TOP VALUE</span>}
+        <Badge label={item.league} color={lc}/>
+      </div>
+    </div>
+    <div style={{marginBottom:10}}>
+      <div style={{color:C.textMuted,fontSize:9,fontWeight:700,letterSpacing:1,marginBottom:6}}>MONEYLINE — what you win on a $100 bet</div>
+      <div style={{display:"flex",gap:6}}>
+        {[{team:item.team1,ml:item.ml1,color:t1Color},{team:item.team2,ml:item.ml2,color:t2Color}].map(({team,ml,color})=>{
+          const isFav=ml.startsWith("-");
+          return(<div key={team} style={{flex:1,background:color+"10",border:`1px solid ${color}40`,borderRadius:9,padding:"9px 8px",textAlign:"center"}}>
+            <div style={{color:C.textSoft,fontSize:9,fontWeight:700,marginBottom:2}}>{team}</div>
+            <div style={{color,fontWeight:900,fontSize:18,fontFamily:"'Barlow Condensed',sans-serif"}}>{ml}</div>
+            <div style={{color:C.textMuted,fontSize:8,marginTop:2}}>{isFav?"FAVORITE":"UNDERDOG"}</div>
+          </div>);
+        })}
+        <div style={{width:1,background:C.border,flexShrink:0}}/>
+        <div style={{flex:0.9,background:C.surfaceHi,border:`1px solid ${C.border}`,borderRadius:9,padding:"9px 8px",textAlign:"center"}}>
+          <div style={{color:C.textMuted,fontSize:9,fontWeight:700,marginBottom:2}}>SPREAD</div>
+          <div style={{color:C.textSoft,fontWeight:800,fontSize:12}}>{item.spread}</div>
+          <div style={{color:C.textMuted,fontSize:8,marginTop:2}}>PT HANDICAP</div>
+        </div>
+      </div>
+    </div>
+    <div style={{display:"flex",gap:6,marginBottom:12}}>
+      <div style={{flex:1,background:C.surfaceHi,border:`1px solid ${C.border}`,borderRadius:9,padding:"8px 10px"}}>
+        <div style={{color:C.textMuted,fontSize:9,fontWeight:700,marginBottom:2}}>OVER / UNDER</div>
+        <div style={{color:C.textSoft,fontWeight:800,fontSize:12}}>{item.ou}</div>
+        <div style={{color:C.textMuted,fontSize:8,marginTop:1}}>Combined total pts</div>
+      </div>
+      <div style={{flex:1,background:C.surfaceHi,border:`1px solid ${C.gold}40`,borderRadius:9,padding:"8px 10px"}}>
+        <div style={{color:C.textMuted,fontSize:9,fontWeight:700,marginBottom:2}}>TOTAL WAGERED</div>
+        <div style={{color:C.gold,fontWeight:900,fontSize:15,fontFamily:"'Barlow Condensed',sans-serif"}}>{item.totalWagered}</div>
+        <div style={{color:C.textMuted,fontSize:8,marginTop:1}}>Across all sportsbooks</div>
+      </div>
+    </div>
+    <div style={{marginBottom:8}}><SplitBar pct1={item.bets1} pct2={item.bets2} label1={item.team1} label2={item.team2} color1={t1Color} color2={t2Color} icon="🎟" title="% OF BETS PLACED" subtitle="How many individual bets are on each team — reflects public opinion"/></div>
+    <div style={{marginBottom:10}}><SplitBar pct1={item.money1} pct2={item.money2} label1={item.team1} label2={item.team2} color1={t1Color} color2={t2Color} icon="💰" title="% OF MONEY WAGERED" subtitle="Where the actual dollars are going — sharp bettors move big money"/></div>
+    <div style={{marginBottom:12}}><ValueScoreBar score={item.valueScore} valuePick={item.valuePick} valueNote={item.valueNote}/></div>
+    <button style={{width:"100%",background:`linear-gradient(135deg, ${C.magenta}, ${C.magentaDim})`,border:"none",borderRadius:9,padding:"11px",color:C.white,fontWeight:800,fontSize:13,cursor:"pointer",fontFamily:"'Barlow Condensed',sans-serif",letterSpacing:1.5,boxShadow:`0 4px 16px ${C.magentaGlow}`}}>BET NOW →</button>
+  </div>);
+}
+
+// ── CHAT TAB ──────────────────────────────────────────────────────
+function ChatTab(){
+  const [messages,setMessages]=useState(CHAT_SEED);
+  const [input,setInput]=useState("");
+  const bottomRef=useRef(null);
+  const send=()=>{if(!input.trim())return;setMessages(m=>[...m,{user:"You",msg:input.trim(),time:"now",color:C.cyan}]);setInput("");setTimeout(()=>bottomRef.current?.scrollIntoView({behavior:"smooth"}),50);};
+  return(<div style={{display:"flex",flexDirection:"column",height:"100%"}}>
+    <div style={{flex:1,overflowY:"auto",paddingBottom:8}}>
+      {messages.map((m,i)=>(<div key={i} style={{display:"flex",gap:10,alignItems:"flex-start",padding:"9px 3px",borderBottom:`1px solid ${C.border}30`}}>
+        <div style={{width:34,height:34,borderRadius:"50%",background:`linear-gradient(135deg, ${m.color}30, ${m.color}10)`,border:`2px solid ${m.color}80`,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:900,fontSize:13,color:m.color,flexShrink:0}}>{m.user[0].toUpperCase()}</div>
+        <div style={{flex:1}}><div style={{display:"flex",gap:8,alignItems:"center",marginBottom:3}}><span style={{color:m.color,fontWeight:800,fontSize:12}}>{m.user}</span><span style={{color:C.textMuted,fontSize:10}}>{m.time}</span></div><div style={{color:C.text,fontSize:14,lineHeight:1.4}}>{m.msg}</div></div>
+      </div>))}
+      <div ref={bottomRef}/>
+    </div>
+    <div style={{display:"flex",gap:8,paddingTop:10,borderTop:`1px solid ${C.border}`}}>
+      <input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==="Enter"&&send()} placeholder="Talk sports with the people..." style={{flex:1,background:C.surfaceHi,border:`1px solid ${C.border}`,borderRadius:11,padding:"10px 14px",color:C.text,fontSize:14,outline:"none",fontFamily:"inherit"}}/>
+      <button onClick={send} style={{background:`linear-gradient(135deg, ${C.cyan}, ${C.cyanDim})`,border:"none",borderRadius:11,padding:"10px 16px",color:C.bg,fontWeight:900,fontSize:16,cursor:"pointer",boxShadow:`0 4px 14px ${C.cyanGlow}`}}>↑</button>
+    </div>
+  </div>);
+}
+
+// ── SCORES TAB ────────────────────────────────────────────────────
+function ScoresTab({sport}){
+  const [selectedDate,setSelectedDate]=useState(d(0));
+  const availableDates=new Set(ALL_GAMES.map(g=>g.date));
+  const dayGames=ALL_GAMES.filter(g=>g.date===selectedDate&&(sport==="all"||g.sport===sport));
+  const isPast=selectedDate<d(0);const isToday=selectedDate===d(0);const isFuture=selectedDate>d(0);
+  const liveGames=dayGames.filter(g=>g.live);
+  const finished=dayGames.filter(g=>!g.live&&g.hs!==null&&!g.mmaResult&&!g.isGolfEvent&&!g.isMMAEvent);
+  const mmaResults=dayGames.filter(g=>g.mmaResult);
+  const upcoming=dayGames.filter(g=>g.hs===null&&!g.live&&!g.isGolfEvent&&!g.isMMAEvent);
+  const mmaEvents=dayGames.filter(g=>g.isMMAEvent);
+  const golfEvents=dayGames.filter(g=>g.isGolfEvent);
+  return(<div style={{display:"flex",flexDirection:"column",flex:1,overflow:"hidden"}}>
+    <DateNav selectedDate={selectedDate} onDateChange={setSelectedDate} availableDates={availableDates}/>
+    <div style={{overflowY:"auto",flex:1,paddingBottom:72,paddingTop:2}}>
+      {dayGames.length===0&&(<div style={{textAlign:"center",padding:"50px 20px"}}><div style={{fontSize:42,marginBottom:12}}>📅</div><div style={{color:C.textSoft,fontSize:14,fontWeight:600}}>No games scheduled</div><div style={{color:C.textMuted,fontSize:12,marginTop:6}}>Try a different date or sport</div></div>)}
+      {liveGames.length>0&&<SectionLabel text="🟢 LIVE NOW" color={C.live}/>}
+      {liveGames.map((g,i)=><ScoreCard key={i} g={g}/>)}
+      {finished.length>0&&<SectionLabel text={isPast||isToday?"RESULTS":"COMPLETED"} color={C.textMuted}/>}
+      {finished.map((g,i)=><ScoreCard key={i} g={g}/>)}
+      {mmaResults.length>0&&<SectionLabel text="MMA RESULTS" color={LC.MMA}/>}
+      {mmaResults.map((g,i)=><ScoreCard key={i} g={g}/>)}
+      {upcoming.length>0&&<SectionLabel text={isFuture?"SCHEDULED":"UPCOMING TODAY"} color={C.gold}/>}
+      {upcoming.map((g,i)=><ScoreCard key={i} g={g}/>)}
+      {mmaEvents.length>0&&<SectionLabel text="UFC / MMA" color={LC.MMA}/>}
+      {mmaEvents.map((g,i)=><ScoreCard key={i} g={g}/>)}
+      {golfEvents.length>0&&<SectionLabel text="⛳ GOLF" color={LC.Golf}/>}
+      {golfEvents.map((g,i)=><ScoreCard key={i} g={g}/>)}
+    </div>
+  </div>);
+}
+
+// ── ARTICLES TAB ──────────────────────────────────────────────────
+const ARTICLE_SPORTS=[
+  {id:"nba",label:"NBA",icon:"🏀"},{id:"nhl",label:"NHL",icon:"🏒"},
+  {id:"soccer",label:"Soccer",icon:"⚽"},{id:"ncaab",label:"NCAAB",icon:"🎓"},
+  {id:"mma",label:"MMA",icon:"🥊"},{id:"golf",label:"Golf",icon:"⛳"},
+  {id:"nfl",label:"NFL",icon:"🏈"},{id:"other",label:"Other",icon:"🏟"},
+];
+
+function ArticlesTab(){
+  const [articles,setArticles]=useState(SEED_ARTICLES);
+  const [blocked,setBlocked]=useState(new Set());
+  const [votes,setVotes]=useState({});
+  const [filter,setFilter]=useState("all");
+  const [showCompose,setShowCompose]=useState(false);
+  const [expandedId,setExpandedId]=useState(null);
+  const [blockConfirm,setBlockConfirm]=useState(null);
+  const [form,setForm]=useState({author:"",sport:"",title:"",body:""});
+  const [formErr,setFormErr]=useState("");
+
+  const visible=articles.filter(a=>{
+    if(blocked.has(a.id))return false;
+    if(filter!=="all"&&a.sport!==filter)return false;
+    return true;
+  });
+
+  const handleVote=(id,dir)=>{
+    setVotes(v=>{
+      const cur=v[id];const newDir=cur===dir?null:dir;
+      setArticles(arts=>arts.map(a=>{
+        if(a.id!==id)return a;
+        let up=a.ups,down=a.downs;
+        if(cur==="up")up--;if(cur==="down")down--;
+        if(newDir==="up")up++;if(newDir==="down")down++;
+        return{...a,ups:up,downs:down};
+      }));
+      return{...v,[id]:newDir};
+    });
+  };
+
+  const handleBlock=(id)=>{setBlocked(b=>new Set([...b,id]));setBlockConfirm(null);};
+
+  const handleSubmit=()=>{
+    if(!form.author.trim()){setFormErr("Please enter your name.");return;}
+    if(!form.sport){setFormErr("Please select a sport — this is required.");return;}
+    if(!form.title.trim()){setFormErr("Please enter a title.");return;}
+    if(form.body.trim().length<30){setFormErr("Article body must be at least 30 characters.");return;}
+    const sportObj=ARTICLE_SPORTS.find(s=>s.id===form.sport);
+    const colors=[C.cyan,C.magenta,C.live,C.gold,LC.MMA,LC.Golf,LC.NHL];
+    setArticles(a=>[{id:Date.now(),author:form.author.trim(),authorColor:colors[Math.floor(Math.random()*colors.length)],sport:form.sport,sportLabel:sportObj?.label||form.sport,title:form.title.trim(),body:form.body.trim(),date:"Mar 2, 2026",ups:0,downs:0},...a]);
+    setForm({author:"",sport:"",title:"",body:""});setFormErr("");setShowCompose(false);
+  };
+
+  return(<div style={{display:"flex",flexDirection:"column",flex:1,overflow:"hidden"}}>
+    {/* Filter + Write */}
+    <div style={{display:"flex",gap:7,alignItems:"center",marginBottom:10,flexShrink:0}}>
+      <div style={{display:"flex",gap:5,overflowX:"auto",scrollbarWidth:"none",flex:1}}>
+        {[{id:"all",label:"All",icon:"🏆"},...ARTICLE_SPORTS].map(s=>{
+          const active=filter===s.id;
+          return(<button key={s.id} onClick={()=>setFilter(s.id)} style={{display:"flex",alignItems:"center",gap:4,background:active?C.cyan:C.surfaceHi,border:`1px solid ${active?C.cyan:C.border}`,borderRadius:20,padding:"4px 10px",cursor:"pointer",color:active?C.bg:C.textSoft,fontFamily:"'Barlow Condensed',sans-serif",fontWeight:800,fontSize:11,whiteSpace:"nowrap",flexShrink:0,transition:"all 0.18s"}}>
+            <span style={{fontSize:11}}>{s.icon}</span>{s.label}
+          </button>);
+        })}
+      </div>
+      <button onClick={()=>setShowCompose(true)} style={{background:`linear-gradient(135deg, ${C.magenta}, ${C.magentaDim})`,border:"none",borderRadius:20,padding:"6px 13px",color:C.white,fontWeight:800,fontSize:12,cursor:"pointer",fontFamily:"'Barlow Condensed',sans-serif",letterSpacing:0.5,flexShrink:0,boxShadow:`0 3px 12px ${C.magentaGlow}`,whiteSpace:"nowrap"}}>✍️ Write</button>
+    </div>
+
+    {/* Article list */}
+    <div style={{overflowY:"auto",flex:1,paddingBottom:72}}>
+      {visible.length===0&&(<div style={{textAlign:"center",padding:"40px 20px"}}><div style={{fontSize:40,marginBottom:10}}>📝</div><div style={{color:C.textSoft,fontSize:14,fontWeight:600}}>No articles yet</div><div style={{color:C.textMuted,fontSize:12,marginTop:6}}>Be the first to write one!</div></div>)}
+      {visible.map(a=>{
+        const lc=LC[a.sportLabel]||C.cyan;
+        const score=a.ups-a.downs;
+        const isExp=expandedId===a.id;
+        const uv=votes[a.id]||null;
+        return(<div key={a.id} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:14,marginBottom:10,overflow:"hidden",borderLeft:`3px solid ${lc}`}}>
+          <div style={{padding:"12px 14px 8px"}}>
+            {/* Author row */}
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:8}}>
+              <div style={{display:"flex",gap:8,alignItems:"center"}}>
+                <span style={{background:lc+"20",color:lc,border:`1px solid ${lc}50`,borderRadius:5,padding:"1px 8px",fontSize:9,fontWeight:800}}>{a.sportLabel.toUpperCase()}</span>
+                <div style={{display:"flex",alignItems:"center",gap:5}}>
+                  <div style={{width:20,height:20,borderRadius:"50%",background:`linear-gradient(135deg, ${a.authorColor}40, ${a.authorColor}15)`,border:`1.5px solid ${a.authorColor}80`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:9,fontWeight:900,color:a.authorColor}}>{a.author[0].toUpperCase()}</div>
+                  <span style={{color:a.authorColor,fontSize:11,fontWeight:700}}>{a.author}</span>
+                </div>
+                <span style={{color:C.textMuted,fontSize:9}}>{a.date}</span>
+              </div>
+              <button onClick={()=>setBlockConfirm(a.id)} style={{background:"none",border:"none",cursor:"pointer",color:C.textMuted,fontSize:14,padding:"2px 4px",lineHeight:1}} title="Block article">🚫</button>
+            </div>
+            {/* Title */}
+            <div style={{color:C.text,fontWeight:800,fontSize:15,fontFamily:"'Barlow Condensed',sans-serif",letterSpacing:0.3,lineHeight:1.3,marginBottom:8}}>{a.title}</div>
+            {/* Body */}
+            <div style={{color:C.textSoft,fontSize:13,lineHeight:1.55,marginBottom:6,display:"-webkit-box",WebkitLineClamp:isExp?"unset":3,WebkitBoxOrient:"vertical",overflow:isExp?"visible":"hidden"}}>{a.body}</div>
+            <button onClick={()=>setExpandedId(isExp?null:a.id)} style={{background:"none",border:"none",cursor:"pointer",color:C.cyan,fontSize:11,fontWeight:700,padding:"0 0 4px",display:"block"}}>{isExp?"▲ Show less":"▼ Read more"}</button>
+          </div>
+          {/* Vote bar */}
+          <div style={{display:"flex",alignItems:"center",gap:8,padding:"9px 14px",borderTop:`1px solid ${C.border}`,background:C.surfaceHi}}>
+            <button onClick={()=>handleVote(a.id,"up")} style={{display:"flex",alignItems:"center",gap:5,background:uv==="up"?C.live+"25":C.surface,border:`1px solid ${uv==="up"?C.live:C.border}`,borderRadius:8,padding:"5px 11px",cursor:"pointer",color:uv==="up"?C.live:C.textSoft,fontSize:13,fontWeight:800,transition:"all 0.15s"}}>👍 <span style={{fontSize:11}}>{a.ups}</span></button>
+            <button onClick={()=>handleVote(a.id,"down")} style={{display:"flex",alignItems:"center",gap:5,background:uv==="down"?C.magenta+"25":C.surface,border:`1px solid ${uv==="down"?C.magenta:C.border}`,borderRadius:8,padding:"5px 11px",cursor:"pointer",color:uv==="down"?C.magenta:C.textSoft,fontSize:13,fontWeight:800,transition:"all 0.15s"}}>👎 <span style={{fontSize:11}}>{a.downs}</span></button>
+            <div style={{marginLeft:"auto",background:score>0?C.live+"18":score<0?C.magenta+"18":C.surfaceHi,border:`1px solid ${score>0?C.live+"50":score<0?C.magenta+"50":C.border}`,borderRadius:8,padding:"4px 10px",color:score>0?C.live:score<0?C.magenta:C.textMuted,fontSize:11,fontWeight:800}}>{score>0?"+":""}{score} pts</div>
+          </div>
+        </div>);
+      })}
+    </div>
+
+    {/* Block confirm modal */}
+    {blockConfirm&&(<div style={{position:"absolute",inset:0,background:"rgba(6,9,18,0.88)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100,backdropFilter:"blur(4px)"}} onClick={()=>setBlockConfirm(null)}>
+      <div onClick={e=>e.stopPropagation()} style={{background:C.surfaceHi,border:`1px solid ${C.border}`,borderRadius:16,padding:24,width:300,textAlign:"center"}}>
+        <div style={{fontSize:30,marginBottom:10}}>🚫</div>
+        <div style={{color:C.text,fontWeight:800,fontSize:15,marginBottom:8}}>Block this article?</div>
+        <div style={{color:C.textMuted,fontSize:12,marginBottom:20,lineHeight:1.5}}>It will disappear from your feed. Other users won't be affected.</div>
+        <div style={{display:"flex",gap:10}}>
+          <button onClick={()=>setBlockConfirm(null)} style={{flex:1,background:C.surface,border:`1px solid ${C.border}`,borderRadius:9,padding:"10px",color:C.textSoft,fontWeight:700,fontSize:13,cursor:"pointer"}}>Cancel</button>
+          <button onClick={()=>handleBlock(blockConfirm)} style={{flex:1,background:C.magenta,border:"none",borderRadius:9,padding:"10px",color:"#fff",fontWeight:800,fontSize:13,cursor:"pointer"}}>Block</button>
+        </div>
+      </div>
+    </div>)}
+
+    {/* Compose modal */}
+    {showCompose&&(<div style={{position:"absolute",inset:0,background:"rgba(6,9,18,0.93)",backdropFilter:"blur(8px)",zIndex:100,display:"flex",flexDirection:"column",overflowY:"auto"}}>
+      <div style={{padding:"16px 16px 90px"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18}}>
+          <div>
+            <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:22,fontWeight:900,letterSpacing:1,background:`linear-gradient(135deg, ${C.cyan}, ${C.magenta})`,WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent"}}>WRITE AN ARTICLE</div>
+            <div style={{color:C.textMuted,fontSize:10,marginTop:2}}>Share your take with the SFTP community</div>
+          </div>
+          <button onClick={()=>{setShowCompose(false);setFormErr("");}} style={{background:C.surfaceHi,border:`1px solid ${C.border}`,borderRadius:8,padding:"6px 12px",color:C.textSoft,fontSize:13,cursor:"pointer",fontWeight:700}}>✕</button>
+        </div>
+        {/* Author */}
+        <div style={{marginBottom:12}}>
+          <label style={{color:C.textMuted,fontSize:10,fontWeight:700,letterSpacing:1,display:"block",marginBottom:6}}>YOUR NAME *</label>
+          <input value={form.author} onChange={e=>setForm(f=>({...f,author:e.target.value}))} placeholder="e.g. HoopsDave, SoccerStan..." maxLength={30} style={{width:"100%",background:C.surfaceHi,border:`1px solid ${C.border}`,borderRadius:9,padding:"10px 13px",color:C.text,fontSize:14,outline:"none",fontFamily:"inherit"}}/>
+        </div>
+        {/* Sport — REQUIRED */}
+        <div style={{marginBottom:12}}>
+          <label style={{color:C.textMuted,fontSize:10,fontWeight:700,letterSpacing:1,display:"block",marginBottom:6}}>SPORT <span style={{color:C.magenta}}>* REQUIRED</span></label>
+          <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+            {ARTICLE_SPORTS.map(s=>(<button key={s.id} onClick={()=>setForm(f=>({...f,sport:s.id}))} style={{display:"flex",alignItems:"center",gap:4,background:form.sport===s.id?C.cyan:C.surfaceHi,border:`1px solid ${form.sport===s.id?C.cyan:C.border}`,borderRadius:20,padding:"5px 12px",cursor:"pointer",color:form.sport===s.id?C.bg:C.textSoft,fontFamily:"'Barlow Condensed',sans-serif",fontWeight:800,fontSize:12,transition:"all 0.15s"}}><span>{s.icon}</span>{s.label}</button>))}
+          </div>
+          {!form.sport&&<div style={{color:C.magenta,fontSize:10,marginTop:5}}>⚠ You must select a sport before publishing</div>}
+        </div>
+        {/* Title */}
+        <div style={{marginBottom:12}}>
+          <label style={{color:C.textMuted,fontSize:10,fontWeight:700,letterSpacing:1,display:"block",marginBottom:6}}>ARTICLE TITLE *</label>
+          <input value={form.title} onChange={e=>setForm(f=>({...f,title:e.target.value}))} placeholder="Write a punchy headline..." maxLength={100} style={{width:"100%",background:C.surfaceHi,border:`1px solid ${C.border}`,borderRadius:9,padding:"10px 13px",color:C.text,fontSize:14,outline:"none",fontFamily:"inherit"}}/>
+        </div>
+        {/* Body */}
+        <div style={{marginBottom:14}}>
+          <label style={{color:C.textMuted,fontSize:10,fontWeight:700,letterSpacing:1,display:"block",marginBottom:6}}>YOUR ARTICLE * <span style={{color:C.textMuted,fontWeight:400}}>— min 30 chars · free speech, keep it sports</span></label>
+          <textarea value={form.body} onChange={e=>setForm(f=>({...f,body:e.target.value}))} placeholder="Share your take, analysis, or hot opinion..." rows={7} style={{width:"100%",background:C.surfaceHi,border:`1px solid ${C.border}`,borderRadius:9,padding:"10px 13px",color:C.text,fontSize:13,outline:"none",fontFamily:"inherit",resize:"vertical",lineHeight:1.5}}/>
+          <div style={{color:form.body.length<30?C.textMuted:C.live,fontSize:10,marginTop:4,textAlign:"right"}}>{form.body.length} chars {form.body.length>=30?"✓":`(${30-form.body.length} more needed)`}</div>
+        </div>
+        {formErr&&<div style={{background:C.magenta+"18",border:`1px solid ${C.magenta}50`,borderRadius:8,padding:"9px 12px",marginBottom:12,color:C.magenta,fontSize:12,fontWeight:600}}>⚠ {formErr}</div>}
+        <div style={{background:C.surfaceHi,border:`1px solid ${C.border}`,borderRadius:8,padding:"8px 12px",marginBottom:14}}>
+          <div style={{color:C.gold,fontSize:10,fontWeight:800,marginBottom:3}}>🗽 FREE SPEECH ZONE</div>
+          <div style={{color:C.textMuted,fontSize:10,lineHeight:1.5}}>All sports opinions welcome. Readers can vote or block articles — that's community moderation. Be real, be bold, be you.</div>
+        </div>
+        <button onClick={handleSubmit} style={{width:"100%",background:`linear-gradient(135deg, ${C.cyan}, ${C.cyanDim})`,border:"none",borderRadius:10,padding:"13px",color:C.bg,fontWeight:900,fontSize:14,cursor:"pointer",fontFamily:"'Barlow Condensed',sans-serif",letterSpacing:1.5,boxShadow:`0 4px 16px ${C.cyanGlow}`}}>PUBLISH ARTICLE →</button>
+      </div>
+    </div>)}
+  </div>);
+}
+
+// ── GLOBAL CSS ────────────────────────────────────────────────────
+const GLOBAL_CSS=`
+  @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=DM+Sans:wght@400;500;600;700&display=swap');
+  @keyframes livePulse{0%,100%{opacity:1;transform:scale(1);}50%{opacity:0.4;transform:scale(0.85);}}
+  @keyframes ticker{from{transform:translateX(0);}to{transform:translateX(-50%);}}
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{background:#060912;}
+  ::-webkit-scrollbar{width:0;height:0;}
+`;
+
+// ── APP ───────────────────────────────────────────────────────────
+export default function App(){
+  const [tab,setTab]=useState(0);
+  const [sport,setSport]=useState("all");
+
+  useEffect(()=>{const el=document.createElement("style");el.innerHTML=GLOBAL_CSS;document.head.appendChild(el);return()=>document.head.removeChild(el);},[]);
+
+  const filtered=arr=>sport==="all"?arr:arr.filter(x=>x.sport===sport);
+  const todayResults=ALL_GAMES.filter(g=>g.date===d(0)&&g.hs!==null&&!g.isGolfEvent&&!g.mmaResult);
+
+  return(<div style={{width:"100%",height:"100vh",maxWidth:430,margin:"0 auto",background:C.bg,display:"flex",flexDirection:"column",fontFamily:"'DM Sans', sans-serif",color:C.text,position:"relative",overflow:"hidden"}}>
+
+    {/* HEADER */}
+    <div style={{padding:"13px 16px 11px",borderBottom:`1px solid ${C.border}`,background:`linear-gradient(180deg, ${C.surfaceHi} 0%, ${C.bg}EE 100%)`,flexShrink:0,backdropFilter:"blur(10px)"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:11}}>
+        <div>
+          <div style={{fontFamily:"'Barlow Condensed', sans-serif",fontSize:30,fontWeight:900,letterSpacing:2,background:`linear-gradient(135deg, ${C.cyan} 0%, ${C.cyan} 50%, ${C.magenta} 100%)`,WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",lineHeight:1,filter:`drop-shadow(0 0 8px ${C.cyanGlow})`}}>SFTP</div>
+          <div style={{color:C.textMuted,fontSize:8,fontWeight:700,letterSpacing:3,marginTop:1}}>SPORTS FOR THE PEOPLE</div>
+        </div>
+        <div style={{display:"flex",gap:7,alignItems:"center"}}>
+          <div style={{display:"flex",alignItems:"center",gap:5,background:C.liveGlow,border:`1px solid ${C.live}50`,borderRadius:20,padding:"4px 10px",boxShadow:`0 0 12px ${C.liveGlow}`}}>
+            <span style={{width:6,height:6,borderRadius:"50%",background:C.live,display:"inline-block",animation:"livePulse 1s infinite"}}/>
+            <span style={{color:C.live,fontSize:10,fontWeight:800,letterSpacing:1}}>LIVE</span>
+          </div>
+          <div style={{background:C.surfaceHi,border:`1px solid ${C.border}`,borderRadius:9,padding:"6px 11px",fontSize:13,cursor:"pointer"}}>👤</div>
+        </div>
+      </div>
+      {/* Ticker */}
+      <div style={{background:C.surfaceHi,borderRadius:8,padding:"5px 10px",overflow:"hidden",marginBottom:11,border:`1px solid ${C.border}`}}>
+        <div style={{display:"inline-flex",animation:"ticker 40s linear infinite",fontSize:11,color:C.textSoft,whiteSpace:"nowrap"}}>
+          {[...todayResults,...todayResults].map((g,i)=>(<span key={i} style={{marginRight:20}}>
+            {g.live&&<span style={{color:C.live,fontWeight:800}}>● </span>}
+            <span style={{color:C.cyan,fontWeight:700}}>{g.away}</span>
+            <span style={{color:C.textSoft}}> {g.as}–{g.hs} </span>
+            <span style={{color:C.text,fontWeight:700}}>{g.home}</span>
+            <span style={{color:C.border}}> · </span>
+          </span>))}
+        </div>
+      </div>
+      {tab!==3&&tab!==4&&<SportFilter selected={sport} onChange={setSport}/>}
+    </div>
+
+    {/* CONTENT */}
+    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden",padding:"10px 14px 0"}}>
+      {tab===0&&<ScoresTab sport={sport}/>}
+      {tab===1&&(<div style={{overflowY:"auto",flex:1,paddingBottom:72}}>{filtered(ALL_NEWS).map((n,i)=><NewsCard key={i} item={n}/>)}</div>)}
+      {tab===2&&(<div style={{overflowY:"auto",flex:1,paddingBottom:72}}>
+        <div style={{background:`linear-gradient(135deg, ${C.gold}15, ${C.gold}05)`,border:`1px solid ${C.gold}40`,borderRadius:11,padding:"10px 13px",marginBottom:12}}>
+          <div style={{fontSize:11,color:C.gold,fontWeight:800}}>⚠️ RESPONSIBLE GAMING</div>
+          <div style={{fontSize:11,color:C.textMuted,marginTop:4}}>Must be 21+. Gambling involves risk. Please play responsibly.</div>
+        </div>
+        {(()=>{
+          const base=sport==="all"?ALL_ODDS:ALL_ODDS.filter(x=>x.sport===sport);
+          const groups={};base.forEach(o=>{if(!groups[o.league])groups[o.league]=[];groups[o.league].push(o);});
+          Object.keys(groups).forEach(k=>groups[k].sort((a,b)=>b.valueScore-a.valueScore));
+          return Object.entries(groups).map(([league,items])=>(<div key={league}><SectionLabel text={`${league} — BEST VALUE FIRST`} color={LC[league]||C.cyan}/>{items.map((o,i)=><OddsCard key={i} item={o} rank={i+1}/>)}</div>));
+        })()}
+      </div>)}
+      {tab===3&&(<div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden",paddingBottom:68}}><ChatTab/></div>)}
+      {tab===4&&(<div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden",position:"relative"}}><ArticlesTab/></div>)}
+    </div>
+
+    {/* BOTTOM NAV */}
+    <div style={{position:"absolute",bottom:0,left:0,right:0,background:`linear-gradient(180deg, ${C.bg}00 0%, ${C.surfaceHi} 30%)`,borderTop:`1px solid ${C.border}`,display:"flex",padding:"8px 0 15px",backdropFilter:"blur(20px)"}}>
+      {TABS.map((t,i)=>{
+        const active=tab===i;
+        return(<button key={i} onClick={()=>setTab(i)} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:3,background:"none",border:"none",cursor:"pointer",padding:"4px 0",transition:"all 0.2s"}}>
+          <div style={{fontSize:tab===4?16:20,filter:active?"none":"grayscale(1) opacity(0.3)",transform:active?"scale(1.1)":"scale(1)",transition:"all 0.2s"}}>{TAB_ICONS[i]}</div>
+          <div style={{fontSize:7,fontWeight:800,letterSpacing:0.5,color:active?C.cyan:C.textMuted,fontFamily:"'Barlow Condensed',sans-serif"}}>{t.toUpperCase()}</div>
+          <div style={{height:2,borderRadius:2,width:active?20:0,background:`linear-gradient(90deg, ${C.cyan}, ${C.magenta})`,boxShadow:active?`0 0 8px ${C.cyanGlow}`:"none",transition:"width 0.25s"}}/>
+        </button>);
+      })}
+    </div>
+  </div>);
+}
+
+  </script>
+
+  <!-- Mount -->
+  <script type="text/babel" data-presets="react">
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(React.createElement(App));
+  </script>
+
+  <!-- Service Worker + Install Prompt -->
+  <script>
+    // Register SW
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js')
+          .then(r => console.log('SW registered:', r.scope))
+          .catch(e => console.log('SW error:', e));
+      });
+    }
+
+    // Install prompt
+    let deferredPrompt;
+    const banner = document.getElementById('install-banner');
+    const installBtn = document.getElementById('install-btn');
+    const closeBtn = document.getElementById('install-close');
+
+    window.addEventListener('beforeinstallprompt', e => {
+      e.preventDefault();
+      deferredPrompt = e;
+      // Show banner after 3 seconds
+      setTimeout(() => banner.classList.add('show'), 3000);
+    });
+
+    installBtn.addEventListener('click', async () => {
+      banner.classList.remove('show');
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        console.log('Install outcome:', outcome);
+        deferredPrompt = null;
+      }
+    });
+
+    closeBtn.addEventListener('click', () => banner.classList.remove('show'));
+
+    window.addEventListener('appinstalled', () => {
+      banner.classList.remove('show');
+      deferredPrompt = null;
+      console.log('SFTP installed!');
+    });
+  </script>
+</body>
+</html>
